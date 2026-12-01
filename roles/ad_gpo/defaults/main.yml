@@ -1,0 +1,20 @@
+---
+# Base DN derived from the DNS domain (corp.example.com -> DC=corp,DC=example,DC=com)
+ad_base_dn: "DC={{ ad_domain_dns_name.split('.') | join(',DC=') }}"
+
+# Data-driven inventory of Group Policy Objects to manage.
+# Override in group_vars/windows_dc/ad.yml.
+#
+# Each item:
+#   name:            Display name of the GPO (created if missing).
+#   comment:         Optional GPO comment/description.
+#   registry_values: List of registry-based policy settings. Each entry:
+#       key:        Registry key, e.g. 'HKLM\SOFTWARE\Policies\Google\Chrome'.
+#       value_name: Registry value name.
+#       type:       String | ExpandString | DWord | QWord | Binary | MultiString.
+#       data:       The value data.
+#   links:           List of containers to link the GPO to. Each entry:
+#       target:   Distinguished name of the OU/domain/site.
+#       enabled:  Whether the link is enabled (default true).
+#       enforced: Whether the link is enforced / No Override (default false).
+ad_gpos: []

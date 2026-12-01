@@ -1,0 +1,68 @@
+---
+- name: Create Group Policy Objects
+  ansible.windows.win_powershell:
+    parameters:
+      Name: "{{ item.name }}"
+      Comment: "{{ item.comment | default('Managed by Ansible') }}"
+    script: |
+      [CmdletBinding()]
+      param($Name, $Comment)
+      $ErrorActionPreference = 'Stop'
+      Import-Module GroupPolicy -ErrorAction Stop
+      $Ansible.Changed = $false
+
+      $gpo = Get-GPO -Name $Name -ErrorAction SilentlyContinue
+      if (-not $gpo) {
+          if (-not $Ansible.CheckMode) {
+              New-GPO -Name $Name -Comment $Comment | Out-Null
+          }
+          $Ansible.Changed = $true
+      }
+  loop: "{{ ad_gpos }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Configure registry-based GPO settings
+  ansible.windows.win_powershell:
+    parameters:
+      Name: "{{ item.0.name }}"
+      Key: "{{ item.1.key }}"
+      ValueName: "{{ item.1.value_name }}"
+      Type: "{{ item.1.type | default('String') }}"
+      Data: "{{ item.1.data }}"
+    script: |
+      [CmdletBinding()]
+      param($Name, $Key, $ValueName, $Type, $Data)
+      $ErrorActionPreference = 'Stop'
+      Import-Module GroupPolicy -ErrorAction Stop
+      $Ansible.Changed = $false
+
+      $current = $null
+      try {
+          $current = Get-GPRegistryValue -Name $Name -Key $Key -ValueName $ValueName -ErrorAction Stop
+      } catch {
+          $current = $null
+      }
+
+      if (($null -eq $current) -or
+          ("$($current.Value)" -ne "$Data") -or
+          ($current.Type -ne $Type)) {
+          if (-not $Ansible.CheckMode) {
+              Set-GPRegistryValue -Name $Name -Key $Key -ValueName $ValueName -Type $Type -Value $Data | Out-Null
+          }
+          $Ansible.Changed = $true
+      }
+  loop: "{{ ad_gpos | subelements('registry_values', skip_missing=true) }}"
+  loop_control:
+    label: "{{ item.0.name }} :: {{ item.1.key }}\\{{ item.1.value_name }}"
+
+- name: Link Group Policy Objects to containers
+  microsoft.ad.gpo:
+    name: "{{ item.0.name }}"
+    target: "{{ item.1.target }}"
+    enabled: "{{ item.1.enabled | default(true) }}"
+    enforced: "{{ item.1.enforced | default(false) }}"
+    state: present
+  loop: "{{ ad_gpos | subelements('links', skip_missing=true) }}"
+  loop_control:
+    label: "{{ item.0.name }} -> {{ item.1.target }}"

@@ -94,6 +94,27 @@ ad_users:
       - Internal-Admins
 
 # ---------------------------------------------------------------------------
+# Group Policy Objects (ad_gpo role). Data-driven: each GPO is created if
+# missing, has its registry-based settings applied, and is linked to the
+# listed containers.
+# ---------------------------------------------------------------------------
+ad_gpos:
+  - name: "Chrome - Integrated Windows Authentication"
+    comment: "Kerberos SSO allowlists for Google Chrome (managed by Ansible)"
+    registry_values:
+      - key: 'HKLM\SOFTWARE\Policies\Google\Chrome'
+        value_name: AuthServerAllowlist
+        type: String
+        data: "*.{{ ad_domain_dns_name }}"
+      - key: 'HKLM\SOFTWARE\Policies\Google\Chrome'
+        value_name: AuthNegotiateDelegateAllowlist
+        type: String
+        data: "*.{{ ad_domain_dns_name }}"
+    links:
+      - target: "{{ ad_base_dn }}"
+        enabled: true
+
+# ---------------------------------------------------------------------------
 # Certificate request (ad_cert_request role). The web-server cert is issued for
 # the AD FS federation service name so AD FS can bind to it (see adfs below).
 # Leave CN/SAN empty to fall back to the host FQDN instead.

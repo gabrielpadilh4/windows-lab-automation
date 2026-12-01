@@ -51,9 +51,23 @@ ad_groups:
     scope: global
     category: security
     description: "Application users"
+  - name: Server-Admins
+    path: "OU=Groups,OU=Corp,{{ ad_base_dn }}"
+    scope: global
+    category: security
+    description: "Server administrators"
+  - name: Internal-Admins
+    path: "OU=Groups,OU=Corp,{{ ad_base_dn }}"
+    scope: global
+    category: security
+    description: "Internal administrators"
+    members:
+      set:
+        - App-Admins
+        - Server-Admins
 
 ad_users:
-  - name: jane.doe
+  - account: jane.doe
     firstname: Jane
     surname: Doe
     display_name: "Jane Doe"
@@ -61,7 +75,7 @@ ad_users:
     path: "OU=Users,OU=Corp,{{ ad_base_dn }}"
     groups:
       - App-Users
-  - name: alan.smith
+  - account: alan.smith
     firstname: Alan
     surname: Smith
     display_name: "Alan Smith"
@@ -70,6 +84,14 @@ ad_users:
     groups:
       - App-Admins
       - App-Users
+  - account: nomen.nescio
+    firstname: Nomen
+    surname: Nescio
+    display_name: "Nomen Nescio"
+    password: "{{ vault_user_default_password }}"
+    path: "OU=Users,OU=Corp,{{ ad_base_dn }}"
+    groups:
+      - Internal-Admins
 
 # ---------------------------------------------------------------------------
 # Certificate request (ad_cert_request role). The web-server cert is issued for

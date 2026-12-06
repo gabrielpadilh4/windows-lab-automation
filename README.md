@@ -21,6 +21,24 @@ Connection: **WinRM over HTTPS** (pywinrm, NTLM).
 > shipped example passwords are weak placeholders. Do not point this at anything
 > you care about — see [Notes](#notes) for the production caveats.
 
+## Contents
+
+- [Architecture](#architecture)
+- [Topology](#topology)
+- [What gets built](#what-gets-built)
+- [Layout](#layout)
+- [Prerequisites](#prerequisites)
+- [Configure](#configure)
+- [Run](#run)
+- [AD content (ad_content role)](#ad-content-ad_content-role)
+- [Group Policy (ad_gpo role)](#group-policy-ad_gpo-role)
+- [Certificate request (ad_cert_request role)](#certificate-request-ad_cert_request-role)
+- [Web Enrollment (adcs_web role)](#web-enrollment-adcs_web-role)
+- [AD FS (adfs role)](#ad-fs-adfs-role)
+- [Verify](#verify)
+- [Lint](#lint)
+- [Notes](#notes)
+
 ## Architecture
 
 A single Windows Server 2025 host (`DC1`) stacks every role; the Linux control
@@ -61,10 +79,26 @@ flowchart LR
 
 | Hostname | IP | OS | Roles | Ports |
 | --- | --- | --- | --- | --- |
-| `DC1` (`dc01.corp.example.com`) | `192.168.122.2` | Windows Server 2025 | AD DS, DNS, AD CS (Standalone Root CA), Web Enrollment, AD FS | 5986 (WinRM/HTTPS), 443 (AD FS + `/certsrv`), 53 (DNS), 389/636 (LDAP/LDAPS), 88 (Kerberos) |
+| `DC1` (`dc1.corp.example.com`) | `192.168.122.2` | Windows Server 2025 | AD DS, DNS, AD CS (Standalone Root CA), Web Enrollment, AD FS | 5986 (WinRM/HTTPS), 443 (AD FS + `/certsrv`), 53 (DNS), 389/636 (LDAP/LDAPS), 88 (Kerberos) |
 
 > Lab defaults. Change the address in `inventory/hosts.yml` and the names/domain
 > in `group_vars/windows_dc/ad.yml` (see [Configure](#configure)).
+
+## What gets built
+
+A full `site.yml` run produces this, all on the single `DC1` host:
+
+| Thing | Where / endpoint (lab defaults) |
+| --- | --- |
+| AD forest & domain | `corp.example.com` (NetBIOS `CORP`) |
+| Directory content | `Corp` OU tree (`Users`, `Groups`, `Servers`), 4 groups, 3 users |
+| Group Policy | Chrome IWA/Kerberos SSO GPO, linked at the domain root |
+| Standalone Root CA | `CORP Standalone Root CA` |
+| Web Enrollment | `https://dc1.corp.example.com/certsrv` |
+| AD FS metadata | `https://adfs.corp.example.com/federationmetadata/2007-06/federationmetadata.xml` |
+
+> The CA is a lab Root CA, so clients must trust that root (or accept browser
+> warnings) to reach the HTTPS endpoints without errors.
 
 ## Layout
 
@@ -80,6 +114,7 @@ roles/ad_ds/                    # rename host + feature install + new-forest pro
 roles/ad_cs/                    # feature install + Standalone Root CA config
 roles/adcs_web/                 # Web Enrollment (/certsrv) over HTTPS
 roles/ad_content/               # OUs, groups, users (data-driven)
+roles/ad_gpo/                   # Group Policy Objects: create, set, link (data-driven)
 roles/ad_cert_request/          # request + install a web-server cert from the CA
 roles/adfs/                     # feature install + first federation farm node
 files/bootstrap-winrm.ps1       # run once ON the Windows host to enable WinRM
@@ -102,7 +137,8 @@ ansible-galaxy collection install -r requirements.yml -p collections
 ```
 
 Collections used (see `requirements.yml` for pinned minimums):
-`ansible.windows`, `microsoft.ad`, `community.windows`.
+`ansible.windows`, `microsoft.ad`, `community.windows`. (The `ad_gpo` role's
+`microsoft.ad.gpo` module ships in `microsoft.ad` — no extra dependency.)
 
 ### Windows Server 2025 host
 
@@ -164,13 +200,14 @@ powershell.exe -ExecutionPolicy Bypass -File .\bootstrap-winrm.ps1
 
 ```bash
 ansible-playbook ping.yml      # verify WinRM auth
-ansible-playbook site.yml      # full build (AD DS then AD CS)
+ansible-playbook site.yml      # full build (all roles, in order)
 
 # just one phase:
 ansible-playbook site.yml --tags ad_ds
 ansible-playbook site.yml --tags ad_cs
 ansible-playbook site.yml --tags adcs_web     # Web Enrollment (/certsrv) only
 ansible-playbook site.yml --tags ad_content   # OUs/groups/users only
+ansible-playbook site.yml --tags ad_gpo       # Group Policy Objects only
 ansible-playbook site.yml --tags ad_cert_request
 ansible-playbook site.yml --tags adfs         # federation services only
 ```
@@ -179,13 +216,35 @@ ansible-playbook site.yml --tags adfs         # federation services only
 > `ad_cert_request`, which needs the CA from `ad_cs`, which needs the domain
 > from `ad_ds`. Run them in order (a full `site.yml` run does this for you).
 
+> The AD DS promotion reboots the host automatically and waits for it to come
+> back before continuing. Re-running `site.yml` is idempotent.
+
 ## AD content (ad_content role)
 
 Define OUs, groups, and users as data in `group_vars/windows_dc/ad.yml`
-(`ad_ous`, `ad_groups`, `ad_users`). The shipped example builds a `Corp` OU
-tree with `App-Admins`/`App-Users` groups and two sample users. `ad_base_dn`
-is derived automatically from the domain name. User passwords come from
-`vault_user_default_password` in the vault; the create task uses `no_log`.
+(`ad_ous`, `ad_groups`, `ad_users`). The shipped example builds a `Corp` OU tree
+(`Users`, `Groups`, `Servers`), four security groups (`App-Admins`, `App-Users`,
+`Server-Admins`, and `Internal-Admins`, which nests `App-Admins` + `Server-Admins`),
+and three sample users. `ad_base_dn` is derived automatically from the domain
+name. User passwords come from `vault_user_default_password` in the vault; the
+create task uses `no_log`.
+
+## Group Policy (ad_gpo role)
+
+Define Group Policy Objects as data in `group_vars/windows_dc/ad.yml`
+(`ad_gpos`). Each entry is created if missing, has its registry-based settings
+applied, and is linked to the listed containers. Per GPO:
+
+- `registry_values` — a list of `key` / `value_name` / `type` / `data` entries
+  applied with `Set-GPRegistryValue`.
+- `links` — a list of `target` DNs (with optional `enabled` / `enforced`) linked
+  via `microsoft.ad.gpo`.
+
+The shipped example ships one GPO — **Chrome - Integrated Windows
+Authentication** — that sets Chrome's Kerberos SSO allowlists (`AuthServerAllowlist`,
+`AuthNegotiateDelegateAllowlist`) to `*.corp.example.com` and links it at the
+domain root. It is idempotent — GPO creation, each registry value, and each link
+are only changed when they differ from the desired state.
 
 ## Certificate request (ad_cert_request role)
 
@@ -242,10 +301,7 @@ as `CORP\Administrator` (`vault_admin_password`); no extra secret is needed
 because the gMSA has no manually managed password.
 
 Once built, the metadata endpoint is
-`https://<adfs_service_name>/federationmetadata/2007-06/federationmetadata.xml` (e.g. `https://dc1.corp.example.com/federationmetadata/2007-06/federationmetadata.xml`).
-
-The AD DS promotion reboots the host automatically and waits for it to come
-back. Re-running the playbook is idempotent.
+`https://<adfs_service_name>/federationmetadata/2007-06/federationmetadata.xml` (e.g. `https://adfs.corp.example.com/federationmetadata/2007-06/federationmetadata.xml`).
 
 ## Verify
 
@@ -258,7 +314,8 @@ ansible-playbook verify.yml
 It reports the forest/domain, that NTDS/ADWS/DNS/Netlogon are running, the CA
 state, the AD FS service state and federation service name, the users created
 under `OU=Users,OU=Corp`, and any non-CA certificate with a private key in
-`LocalMachine\My`.
+`LocalMachine\My`. It does **not** check Group Policy — inspect GPOs on the DC
+with `Get-GPO -All` or the Group Policy Management console.
 
 ## Lint
 

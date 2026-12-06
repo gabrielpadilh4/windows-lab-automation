@@ -29,23 +29,39 @@ dedicated servers (see [Notes](#notes)).
 
 ```mermaid
 flowchart LR
-    CN["Control node (Linux)<br/>ansible-playbook"] -->|WinRM/HTTPS :5986<br/>NTLM| DC1
+    %% Styling
+    classDef control fill:#1e293b,stroke:#38bdf8,stroke-width:2px,color:#f8fafc
+    classDef server fill:#0f172a,stroke:#64748b,stroke-width:2px,color:#f8fafc
+    classDef service fill:#1e293b,stroke:#94a3b8,stroke-width:1px,color:#e2e8f0
+    classDef web fill:#172554,stroke:#60a5fa,stroke-width:1px,color:#eff6ff
 
-    subgraph DC1["DC1 — Windows Server 2025 (corp.example.com)"]
-        ADDS["AD DS<br/>new forest · DNS"]
-        ADCS["AD CS<br/>Standalone Root CA"]
-        WEB["Web Enrollment<br/>/certsrv · HTTPS :443"]
-        ADFS["AD FS<br/>federation farm · :443"]
-        ADDS --> ADCS --> WEB
-        ADCS --> ADFS
+    CN["<b>Control Node</b><br/>Linux · ansible-playbook"]:::control
+
+    subgraph DC1["<b>DC1</b> — Windows Server 2025 (corp.example.com)"]
+        direction TB
+        ADDS["<b>AD DS & DNS</b><br/>corp.example.com"]:::service
+        ADCS["<b>AD CS</b><br/>Standalone Root CA"]:::service
+        
+        subgraph HTTPS["IIS / HTTPS (:443)"]
+            direction LR
+            WEB["<b>Web Enrollment</b><br/>/certsrv"]:::web
+            ADFS["<b>AD FS</b><br/>Federation Farm"]:::web
+        end
+
+        ADCS -->|Issues Certs| WEB
+        ADCS -.->|TLS / Token Signing| ADFS
+        ADDS -.->|Auth / Directory| ADFS
     end
+    class DC1 server
+
+    CN ==>|"WinRM / HTTPS (:5986)<br/>NTLM Auth"| DC1
 ```
 
 ## Topology
 
 | Hostname | IP | OS | Roles | Ports |
 | --- | --- | --- | --- | --- |
-| `DC1` (`dc01`) | `192.168.122.2` | Windows Server 2025 | AD DS, DNS, AD CS (Standalone Root CA), Web Enrollment, AD FS | 5986 (WinRM/HTTPS), 443 (AD FS + `/certsrv`), 53 (DNS), 389/636 (LDAP/LDAPS), 88 (Kerberos) |
+| `DC1` (`dc01.corp.example.com`) | `192.168.122.2` | Windows Server 2025 | AD DS, DNS, AD CS (Standalone Root CA), Web Enrollment, AD FS | 5986 (WinRM/HTTPS), 443 (AD FS + `/certsrv`), 53 (DNS), 389/636 (LDAP/LDAPS), 88 (Kerberos) |
 
 > Lab defaults. Change the address in `inventory/hosts.yml` and the names/domain
 > in `group_vars/windows_dc/ad.yml` (see [Configure](#configure)).
@@ -90,15 +106,14 @@ Collections used (see `requirements.yml` for pinned minimums):
 
 ### Windows Server 2025 host
 
-A fresh install with a reachable static IP and a local **Administrator** password.
-Open an elevated PowerShell and run the bootstrap script (copy its contents, or
-transfer the file):
+**Prerequisite:** A fresh Windows Server 2025 installation with a reachable static IP and a known local **Administrator** password.
+
+1. Copy `files/bootstrap-winrm.ps1` to the Windows Server machine (or copy its contents to the clipboard).
+2. Open **PowerShell as Administrator** on the Windows Server host and run the script:
 
 ```powershell
-# from files/bootstrap-winrm.ps1
+powershell.exe -ExecutionPolicy Bypass -File .\bootstrap-winrm.ps1
 ```
-
-This enables an HTTPS WinRM listener on port 5986.
 
 ## Configure
 
@@ -109,10 +124,12 @@ This enables an HTTPS WinRM listener on port 5986.
 
    ```bash
    cp group_vars/windows_dc/vault.yml.example group_vars/windows_dc/vault.yml
-   # edit real passwords (12+ chars, meet Windows complexity), then:
-   ansible-vault encrypt group_vars/windows_dc/vault.yml
    # store the vault password so ansible.cfg can read it:
    echo 'your-vault-password' > .vault_pass && chmod 600 .vault_pass
+   # encrypt the vault
+   ansible-vault encrypt group_vars/windows_dc/vault.yml
+   # edit real passwords (12+ chars, meet Windows complexity):
+   ansible-vault edit group_vars/windows_dc/vault.yml
    ```
 
    The vault holds three secrets:
@@ -225,7 +242,7 @@ as `CORP\Administrator` (`vault_admin_password`); no extra secret is needed
 because the gMSA has no manually managed password.
 
 Once built, the metadata endpoint is
-`https://<adfs_service_name>/federationmetadata/2007-06/federationmetadata.xml`.
+`https://<adfs_service_name>/federationmetadata/2007-06/federationmetadata.xml` (e.g. `https://dc1.corp.example.com/federationmetadata/2007-06/federationmetadata.xml`).
 
 The AD DS promotion reboots the host automatically and waits for it to come
 back. Re-running the playbook is idempotent.

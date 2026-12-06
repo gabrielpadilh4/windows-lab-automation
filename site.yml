@@ -12,6 +12,8 @@
       tags: [adcs_web, web_enrollment]
     - role: ad_content
       tags: [ad_content, content]
+    - role: ad_gpo
+      tags: [ad_gpo, gpo]      
     - role: ad_cert_request
       tags: [ad_cert_request, cert]
     - role: adfs

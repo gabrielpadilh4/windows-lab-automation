@@ -17,6 +17,7 @@
     category: "{{ item.category | default('security') }}"
     path: "{{ item.path | default(ad_base_dn) }}"
     description: "{{ item.description | default(omit) }}"
+    members: "{{ item.members | default(omit) }}"
     state: present
   loop: "{{ ad_groups }}"
   loop_control:
@@ -24,11 +25,14 @@
 
 - name: Create users
   microsoft.ad.user:
-    name: "{{ item.name }}"
+    name: "{{ item.firstname | default(omit) }} {{ item.surname | default(omit) }}"
+    sam_account_name: "{{ item.account | default(omit) }}"
     firstname: "{{ item.firstname | default(omit) }}"
     surname: "{{ item.surname | default(omit) }}"
     display_name: "{{ item.display_name | default(omit) }}"
-    upn: "{{ item.upn | default(item.name ~ '@' ~ ad_domain_dns_name) }}"
+    description: "Managed by Ansible"
+    email: "{{ item.email | default(item.account ~ '@' ~ ad_domain_dns_name) }}"
+    upn: "{{ item.upn | default(item.account ~ '@' ~ ad_domain_dns_name) }}"
     password: "{{ item.password }}"
     path: "{{ item.path | default(ad_base_dn) }}"
     enabled: "{{ item.enabled | default(true) }}"
@@ -38,5 +42,5 @@
     state: present
   loop: "{{ ad_users }}"
   loop_control:
-    label: "{{ item.name }}"
+    label: "{{ item.account }}"
   no_log: true

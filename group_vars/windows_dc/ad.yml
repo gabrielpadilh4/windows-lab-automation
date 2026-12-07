@@ -39,6 +39,9 @@ ad_ous:
   - name: Servers
     path: "OU=Corp,{{ ad_base_dn }}"
     description: "Member servers"
+  - name: Computers
+    path: "OU=Corp,{{ ad_base_dn }}"
+    description: "Member computers"
 
 ad_groups:
   - name: App-Admins

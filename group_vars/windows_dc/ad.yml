@@ -3,7 +3,7 @@
 # Active Directory Domain Services (new forest) settings.
 # ---------------------------------------------------------------------------
 # Computer name applied before promotion (a DC cannot be renamed afterwards).
-ad_hostname: DC1
+ad_hostname: CORP-DC01
 ad_domain_dns_name: corp.example.com
 ad_domain_netbios_name: CORP
 ad_forest_mode: WinThreshold      # 2016/2025 functional level

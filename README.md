@@ -4,7 +4,7 @@
 [![OS](https://img.shields.io/badge/OS-Windows%20Server%202025-0078D6?logo=windows)](https://www.microsoft.com/windows-server)
 [![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 
-Renames a fresh **Windows Server 2025** host to **DC1**, promotes it to the first
+Renames a fresh **Windows Server 2025** host to **CORP-DC01**, promotes it to the first
 domain controller of a **new AD forest**, installs **AD CS** as a **Standalone
 Root CA** with the **Web Enrollment** site (`/certsrv`) over HTTPS, then stands
 up **AD FS** (Active Directory Federation Services) as the first node of a new
@@ -41,7 +41,7 @@ Connection: **WinRM over HTTPS** (pywinrm, NTLM).
 
 ## Architecture
 
-A single Windows Server 2025 host (`DC1`) stacks every role; the Linux control
+A single Windows Server 2025 host (`CORP-DC01`) stacks every role; the Linux control
 node drives it over WinRM/HTTPS. In production these roles would be split across
 dedicated servers (see [Notes](#notes)).
 
@@ -55,7 +55,7 @@ flowchart LR
 
     CN["<b>Control Node</b><br/>Linux · ansible-playbook"]:::control
 
-    subgraph DC1["<b>DC1</b> — Windows Server 2025 (corp.example.com)"]
+    subgraph CORP-DC01["<b>CORP-DC01</b> — Windows Server 2025 (corp.example.com)"]
         direction TB
         ADDS["<b>AD DS & DNS</b><br/>corp.example.com"]:::service
         ADCS["<b>AD CS</b><br/>Standalone Root CA"]:::service
@@ -70,23 +70,23 @@ flowchart LR
         ADCS -.->|TLS / Token Signing| ADFS
         ADDS -.->|Auth / Directory| ADFS
     end
-    class DC1 server
+    class CORP-DC01 server
 
-    CN ==>|"WinRM / HTTPS (:5986)<br/>NTLM Auth"| DC1
+    CN ==>|"WinRM / HTTPS (:5986)<br/>NTLM Auth"| CORP-DC01
 ```
 
 ## Topology
 
 | Hostname | IP | OS | Roles | Ports |
 | --- | --- | --- | --- | --- |
-| `DC1` (`dc1.corp.example.com`) | `192.168.122.2` | Windows Server 2025 | AD DS, DNS, AD CS (Standalone Root CA), Web Enrollment, AD FS | 5986 (WinRM/HTTPS), 443 (AD FS + `/certsrv`), 53 (DNS), 389/636 (LDAP/LDAPS), 88 (Kerberos) |
+| `CORP-DC01` (`corp-dc01.corp.example.com`) | `192.168.122.2` | Windows Server 2025 | AD DS, DNS, AD CS (Standalone Root CA), Web Enrollment, AD FS | 5986 (WinRM/HTTPS), 443 (AD FS + `/certsrv`), 53 (DNS), 389/636 (LDAP/LDAPS), 88 (Kerberos) |
 
 > Lab defaults. Change the address in `inventory/hosts.yml` and the names/domain
 > in `group_vars/windows_dc/ad.yml` (see [Configure](#configure)).
 
 ## What gets built
 
-A full `site.yml` run produces this, all on the single `DC1` host:
+A full `site.yml` run produces this, all on the single `CORP-DC01` host:
 
 | Thing | Where / endpoint (lab defaults) |
 | --- | --- |
@@ -94,7 +94,7 @@ A full `site.yml` run produces this, all on the single `DC1` host:
 | Directory content | `Corp` OU tree (`Users`, `Groups`, `Servers`), 4 groups, 3 users |
 | Group Policy | Chrome IWA/Kerberos SSO GPO, linked at the domain root |
 | Standalone Root CA | `CORP Standalone Root CA` |
-| Web Enrollment | `https://dc1.corp.example.com/certsrv` |
+| Web Enrollment | `https://corp-dc01.corp.example.com/certsrv` |
 | AD FS metadata | `https://adfs.corp.example.com/federationmetadata/2007-06/federationmetadata.xml` |
 
 > The CA is a lab Root CA, so clients must trust that root (or accept browser
@@ -155,7 +155,7 @@ powershell.exe -ExecutionPolicy Bypass -File .\bootstrap-winrm.ps1
 
 1. Edit `inventory/hosts.yml` — set `ansible_host` to the server's IP.
 2. Edit `group_vars/windows_dc/ad.yml` — computer name (`ad_hostname`, default
-   `DC1`), domain name, NetBIOS, CA common name, etc.
+   `CORP-DC01`), domain name, NetBIOS, CA common name, etc.
 3. Create the secrets file and encrypt it:
 
    ```bash
@@ -267,12 +267,12 @@ IIS) and serves it over **HTTPS**. The role:
 1. Installs the feature and runs `Install-AdcsWebEnrollment`.
 2. Issues a certificate for the **host FQDN** by reusing the `ad_cert_request`
    role (so the AD FS cert, issued for the federation name, is left untouched).
-3. Adds an **SNI** HTTPS binding (host `dc1.corp.example.com`, port 443) to the
+3. Adds an **SNI** HTTPS binding (host `corp-dc01.corp.example.com`, port 443) to the
    Default Web Site and attaches that cert, so it coexists with AD FS, which
    also uses port 443 on this host.
 
 Once built, web enrollment is reachable at
-`https://<host-fqdn>/certsrv` (e.g. `https://dc1.corp.example.com/certsrv`). The
+`https://<host-fqdn>/certsrv` (e.g. `https://corp-dc01.corp.example.com/certsrv`). The
 cert is issued by the lab Root CA, so trust that root on the client (or accept
 the browser warning). It is idempotent — the web app, binding, and cert binding
 are each created only when missing.
